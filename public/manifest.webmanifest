@@ -1,0 +1,20 @@
+{
+  "name": "JanSeva — Citizen grievance assistance",
+  "short_name": "JanSeva",
+  "description": "Independent citizen assistance platform for preparing grievances for official government channels.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#2b3fc4",
+  "lang": "en",
+  "dir": "ltr",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

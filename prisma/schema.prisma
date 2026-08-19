@@ -1,0 +1,199 @@
+// JanSeva data model (Phase 2).
+//
+// The MVP keeps grievance drafts in the browser (privacy-first) and does NOT
+// require a database. This schema is the designed persistence layer for when
+// server-side storage is enabled. It deliberately avoids storing unnecessary
+// personal data and treats grievance content as sensitive.
+//
+// To enable: set DATABASE_URL, then `npx prisma migrate dev`.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum GrievanceStatus {
+  DRAFT
+  PREPARED
+  SUBMITTED_EXTERNALLY
+  AWAITING_RESPONSE
+  FOLLOW_UP
+  CLOSED
+}
+
+enum PreviousComplaintState {
+  YES
+  NO
+  UNSURE
+}
+
+model User {
+  id        String   @id @default(cuid())
+  // Contact details are optional; many citizens never create an account.
+  phone     String?  @unique
+  email     String?  @unique
+  createdAt DateTime @default(now())
+
+  grievances       Grievance[]
+  consents         Consent[]
+  languagePref     LanguagePreference?
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  ipHash    String?  // hashed, never raw IP
+  userAgent String?
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+
+  @@index([userId])
+}
+
+model Grievance {
+  id              String          @id @default(cuid())
+  userId          String?
+  user            User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  language        String
+  category        String
+  subject         String
+  description     String
+  requestedAction String?
+  status          GrievanceStatus @default(PREPARED)
+  channel         String?
+  referenceNumber String?
+  assistedBy      String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  location          Location?
+  previousComplaint PreviousComplaint?
+  attachments       Attachment[]
+  events            GrievanceEvent[]
+  reminders         Reminder[]
+
+  @@index([userId])
+  @@index([status])
+}
+
+model GrievanceEvent {
+  id          String    @id @default(cuid())
+  grievanceId String
+  grievance   Grievance @relation(fields: [grievanceId], references: [id], onDelete: Cascade)
+  type        String // e.g. PREPARED, SUBMITTED, REFERENCE_ADDED
+  note        String?
+  createdAt   DateTime  @default(now())
+
+  @@index([grievanceId])
+}
+
+model PreviousComplaint {
+  id              String                 @id @default(cuid())
+  grievanceId     String                 @unique
+  grievance       Grievance              @relation(fields: [grievanceId], references: [id], onDelete: Cascade)
+  complained      PreviousComplaintState
+  where           String?
+  approxDate      String?
+  referenceNumber String?
+  response        String?
+}
+
+model Location {
+  id          String    @id @default(cuid())
+  grievanceId String    @unique
+  grievance   Grievance @relation(fields: [grievanceId], references: [id], onDelete: Cascade)
+  state       String?
+  district    String?
+  taluk       String?
+  locality    String?
+  freeText    String?
+}
+
+model Attachment {
+  id           String    @id @default(cuid())
+  grievanceId  String
+  grievance    Grievance @relation(fields: [grievanceId], references: [id], onDelete: Cascade)
+  storageKey   String // object-storage key, NOT a public URL
+  filename     String
+  mimeType     String
+  sizeBytes    Int
+  description  String?
+  scanned      Boolean   @default(false) // malware scan status
+  createdAt    DateTime  @default(now())
+
+  @@index([grievanceId])
+}
+
+model Consent {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose   String // e.g. MICROPHONE, LOCATION, STORAGE
+  granted   Boolean
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model LanguagePreference {
+  id     String @id @default(cuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  locale String
+}
+
+model Reminder {
+  id          String    @id @default(cuid())
+  grievanceId String
+  grievance   Grievance @relation(fields: [grievanceId], references: [id], onDelete: Cascade)
+  remindAt    DateTime
+  done        Boolean   @default(false)
+
+  @@index([grievanceId])
+}
+
+// --- Content management (centrally editable by operators) ------------------
+
+model GovernmentAuthority {
+  id       String  @id @default(cuid())
+  name     String
+  level    String // central | state | local
+  state    String?
+  services GovernmentService[]
+}
+
+model GovernmentService {
+  id          String              @id @default(cuid())
+  authorityId String
+  authority   GovernmentAuthority @relation(fields: [authorityId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+}
+
+model Source {
+  id           String   @id @default(cuid())
+  name         String
+  url          String
+  authority    String?
+  scope        String? // central | <state> | all
+  lastVerified DateTime
+  active       Boolean  @default(true)
+}
+
+model AuditEvent {
+  id        String   @id @default(cuid())
+  actor     String // hashed admin id or "system"
+  action    String
+  target    String?
+  // Metadata is redacted of PII before write (see security/redact.ts).
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@index([actor])
+  @@index([createdAt])
+}
